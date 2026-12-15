@@ -1,0 +1,115 @@
+﻿<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Slither Battle Arena</title>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box;font-family:Arial,sans-serif}
+    body{background:#090b10;color:#fff;overflow:hidden}
+    #lobby{position:fixed;inset:0;background:radial-gradient(circle,#16213e 0%,#090b10 100%);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px;z-index:20}
+    input{padding:12px 16px;font-size:16px;border-radius:8px;border:2px solid #00f5d4;background:#0f172a;color:#fff;width:280px;text-align:center}
+    button{padding:12px 28px;font-size:16px;font-weight:700;background:#00f5d4;color:#000;border:none;border-radius:8px;cursor:pointer}
+    #lb{position:fixed;top:12px;right:12px;background:rgba(15,23,42,.82);border:1px solid #00f5d4;border-radius:8px;padding:10px 14px;width:210px;font-size:13px;z-index:10}
+    #lb h4{color:#ffd700;margin-bottom:6px;border-bottom:1px solid #333;padding-bottom:4px}
+    #lb ul{list-style:none;display:flex;flex-direction:column;gap:4px}
+    #lb li{display:flex;justify-content:space-between}
+    #score-hud{position:fixed;bottom:14px;left:16px;background:rgba(15,23,42,.82);padding:8px 14px;border-radius:8px;border:1px solid #ffd700;font-weight:700;color:#ffd700;z-index:10}
+    #dead{display:none;position:fixed;inset:0;background:rgba(120,0,0,.85);z-index:18;flex-direction:column;justify-content:center;align-items:center;gap:14px}
+    canvas{display:block}
+  </style>
+</head>
+<body>
+  <div id="lobby">
+    <h1 style="color:#00f5d4;font-size:34px">🐍 SLITHER BATTLE ARENA</h1>
+    <p style="color:#aaa">Di chuột để lái rắn | Giữ Chuột Trái (hoặc Space) để tăng tốc!</p>
+    <input id="pname" placeholder="Nhập tên rắn của bạn..." />
+    <button onclick="play()">🔥 VÀO SÀN ĐẤU</button>
+  </div>
+
+  <div id="dead">
+    <h1 style="color:#ffd700;font-size:34px">💀 RẮN CỦA BẠN ĐÃ BỊ HẠ GỤC!</h1>
+    <button onclick="reborn()">🔄 CHƠI LẠI NGAY</button>
+  </div>
+
+  <div id="lb"><h4>🏆 TOP RẮN DÀI NHẤT</h4><ul id="lb-list"></ul></div>
+  <div id="score-hud">📏 Chiều dài: <b id="my-len">18</b></div>
+  <canvas id="game"></canvas>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io(), canvas = document.getElementById('game'), ctx = canvas.getContext('2d');
+    let state = { snakes: {}, foods: [], lb: [], mapR: 1200 }, joined = false, boost = false, angle = 0;
+
+    function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+    window.addEventListener('resize', resize); resize();
+
+    function play() {
+      socket.emit('join', document.getElementById('pname').value.trim() || 'Rắn Chúa');
+      document.getElementById('lobby').style.display = 'none';
+      joined = true;
+    }
+    function reborn() {
+      socket.emit('respawn', document.getElementById('pname').value.trim() || 'Rắn Chúa');
+      document.getElementById('dead').style.display = 'none';
+    }
+
+    window.addEventListener('mousemove', e => {
+      angle = Math.atan2(e.clientY - canvas.height / 2, e.clientX - canvas.width / 2);
+    });
+    window.addEventListener('mousedown', () => boost = true);
+    window.addEventListener('mouseup', () => boost = false);
+    window.addEventListener('keydown', e => { if (e.code === 'Space') boost = true; });
+    window.addEventListener('keyup', e => { if (e.code === 'Space') boost = false; });
+
+    setInterval(() => { if (joined) socket.emit('steer', { angle, boost }); }, 33);
+
+    socket.on('state', s => {
+      state = s;
+      const ul = document.getElementById('lb-list'); ul.innerHTML = '';
+      s.lb.forEach((u, i) => ul.innerHTML += `<li><span>#${i+1} ${u.name}</span><b>${u.score}</b></li>`);
+      const me = s.snakes[socket.id];
+      if (me) {
+        document.getElementById('my-len').textContent = Math.floor(me.score);
+        if (me.dead) document.getElementById('dead').style.display = 'flex';
+      }
+      draw();
+    });
+
+    function draw() {
+      ctx.fillStyle = '#090b10'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const me = state.snakes[socket.id];
+      const camX = me && me.body ? me.body.x : 0;
+      const camY = me && me.body ? me.body.y : 0;
+
+      ctx.save();
+      ctx.translate(canvas.width / 2 - camX, canvas.height / 2 - camY);
+
+      // Lưới bản đồ & Vòng tường bo ngoài
+      ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.lineWidth = 1;
+      for (let x = -state.mapR; x <= state.mapR; x += 60) { ctx.beginPath(); ctx.moveTo(x, -state.mapR); ctx.lineTo(x, state.mapR); ctx.stroke(); }
+      for (let y = -state.mapR; y <= state.mapR; y += 60) { ctx.beginPath(); ctx.moveTo(-state.mapR, y); ctx.lineTo(state.mapR, y); ctx.stroke(); }
+      ctx.strokeStyle = '#ff0055'; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(0, 0, state.mapR, 0, Math.PI * 2); ctx.stroke();
+
+      // Vẽ hạt thức ăn phát sáng
+      state.foods.forEach(f => {
+        ctx.fillStyle = f.color; ctx.beginPath();
+        ctx.arc(f.x, f.y, f.val > 1 ? 8 : 5, 0, Math.PI * 2); ctx.fill();
+      });
+
+      // Vẽ từng con rắn
+      Object.values(state.snakes).filter(s => !s.dead).forEach(s => {
+        for (let i = s.body.length - 1; i >= 0; i--) {
+          const seg = s.body[i];
+          ctx.fillStyle = i === 0 ? '#fff' : s.color;
+          ctx.beginPath(); ctx.arc(seg.x, seg.y, i === 0 ? 13 : 11, 0, Math.PI * 2); ctx.fill();
+        }
+        if (s.body) {
+          ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial'; ctx.textAlign = 'center';
+          ctx.fillText(s.name, s.body.x, s.body.y - 20);
+        }
+      });
+      ctx.restore();
+    }
+  </script>
+</body>
+</html>
