@@ -1,0 +1,9 @@
+﻿{
+  "name": "Slither Battle Arena",
+  "short_name": "Slither Arena",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090b10",
+  "theme_color": "#00f5d4",
+  "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }]
+}

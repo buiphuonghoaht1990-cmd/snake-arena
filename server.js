@@ -7,6 +7,9 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
+app.get('/sw.js', (req, res) => res.sendFile(path.join(__dirname, 'sw.js')));
+app.get('/icon.png', (req, res) => res.sendFile(path.join(__dirname, 'icon.png')));
 
 const MAP_R = 1200;
 const COLORS = ['#00f5d4', '#ff0055', '#ffd700', '#ff9f1c', '#a855f7', '#00b4d8', '#2ecc71'];
@@ -114,3 +117,4 @@ io.on('connection', (socket) => {
 });
 
 server.listen(process.env.PORT || 3004, () => console.log('SNAKE BATTLE ARENA DANG CHAY TAI http://localhost:3004'));
+
