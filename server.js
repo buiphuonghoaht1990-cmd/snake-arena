@@ -2,120 +2,195 @@
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
+const fs = require('fs');
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
+
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
 app.get('/sw.js', (req, res) => res.sendFile(path.join(__dirname, 'sw.js')));
 app.get('/icon.png', (req, res) => res.sendFile(path.join(__dirname, 'icon.png')));
 
+const DB_FILE = path.join(__dirname, 'snake_rank.json');
+let rankDB = {};
+if (fs.existsSync(DB_FILE)) { try { rankDB = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); } catch (e) {} }
+function saveRank() { try { fs.writeFileSync(DB_FILE, JSON.stringify(rankDB, null, 2)); } catch (e) {} }
+
+function addRank(name, pts) {
+  const clean = (name || 'Rắn Chúa').trim().slice(0, 14);
+  if (!rankDB[clean]) rankDB[clean] = { name: clean, rank: 0, bestLen: 18 };
+  rankDB[clean].rank += pts;
+  saveRank();
+  io.emit('rank-update', Object.values(rankDB));
+}
+
+function updateBestLen(name, len) {
+  const clean = (name || 'Rắn Chúa').trim().slice(0, 14);
+  if (!rankDB[clean]) rankDB[clean] = { name: clean, rank: 0, bestLen: 18 };
+  if (len > rankDB[clean].bestLen) { rankDB[clean].bestLen = Math.floor(len); saveRank(); }
+}
+
 const MAP_R = 1200;
 const COLORS = ['#00f5d4', '#ff0055', '#ffd700', '#ff9f1c', '#a855f7', '#00b4d8', '#2ecc71'];
-const snakes = {};
-let foods = [], foodId = 1;
+const arenas = {
+  bot: { snakes: {}, foods: new Array(), foodId: 1 },
+  online: { snakes: {}, foods: new Array(), foodId: 1 }
+};
 
-function spawnFood(x, y, val = 1, col = null) {
-  foods.push({
-    id: foodId++,
+function spawnFood(ar, x, y, val = 1, col = null) {
+  ar.foods.push({
+    id: ar.foodId++,
     x: x ?? (Math.random() - 0.5) * MAP_R * 1.7,
     y: y ?? (Math.random() - 0.5) * MAP_R * 1.7,
-    val,
+    val, createdAt: Date.now(),
     color: col || COLORS[Math.floor(Math.random() * COLORS.length)]
   });
 }
-for (let i = 0; i < 220; i++) spawnFood();
 
-function createSnake(id, name, isBot = false) {
+function createSnake(id, name, isBot = false, skin = 1) {
   const sx = (Math.random() - 0.5) * MAP_R * 1.2, sy = (Math.random() - 0.5) * MAP_R * 1.2;
-  const body = [];
+  const body = new Array();
   for (let i = 0; i < 18; i++) body.push({ x: sx - i * 6, y: sy });
   return {
     id, name, isBot, body, angle: Math.random() * Math.PI * 2, targetAngle: 0,
-    score: 18, boost: false, dead: false,
+    score: 18, boost: false, dead: false, skin,
     color: COLORS[Math.floor(Math.random() * COLORS.length)]
   };
 }
 
-for (let i = 1; i <= 15; i++) snakes['bot_' + i] = createSnake('bot_' + i, 'Rắn Bot #' + i, true);
+for (let i = 0; i < 180; i++) { spawnFood(arenas.bot); spawnFood(arenas.online); }
+for (let i = 1; i <= 15; i++) arenas.bot.snakes['bot_' + i] = createSnake('bot_' + i, 'Rắn Bot #' + i, true);
 
-function killSnake(s) {
+function killSnake(ar, mode, s) {
   if (s.dead) return;
   s.dead = true;
-  for (let i = 0; i < s.body.length; i += 2) {
-    spawnFood(s.body[i].x + (Math.random() - 0.5) * 15, s.body[i].y + (Math.random() - 0.5) * 15, 3, s.color);
+  for (let i = 0; i < Math.min(s.body.length, 80); i += 4) {
+    spawnFood(ar, s.body[i].x + (Math.random() - 0.5) * 15, s.body[i].y + (Math.random() - 0.5) * 15, 3, s.color);
   }
-  if (s.isBot) setTimeout(() => { snakes[s.id] = createSnake(s.id, s.name, true); }, 2500);
+  if (s.isBot) setTimeout(() => { ar.snakes[s.id] = createSnake(s.id, s.name, true); }, 2500);
 }
 
 setInterval(() => {
-  while (foods.length < 220) spawnFood();
-  const alive = Object.values(snakes).filter(s => !s.dead);
+  const now = Date.now();
+  ['bot', 'online'].forEach(mode => {
+    const ar = arenas[mode];
+    ar.foods = ar.foods.filter(f => f.val === 1 || (now - (f.createdAt || now) < 15000));
+    if (ar.foods.length > 260) ar.foods.splice(0, ar.foods.length - 260);
+    while (ar.foods.length < 180) spawnFood(ar);
 
-  alive.forEach(s => {
-    const head = s.body[0];
-    if (s.isBot) {
-      if (Math.hypot(head.x, head.y) > MAP_R - 140) s.targetAngle = Math.atan2(-head.y, -head.x);
-      else if (Math.random() < 0.06) s.targetAngle += (Math.random() - 0.5) * 1.6;
-    }
-    let diff = s.targetAngle - s.angle;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    s.angle += Math.sign(diff) * Math.min(Math.abs(diff), 0.14);
-
-    const canBoost = s.boost && s.score > 20;
-    const spd = canBoost ? 7.2 : 4.2;
-    if (canBoost && Math.random() < 0.25) {
-      s.score = Math.max(18, s.score - 1);
-      const tail = s.body[s.body.length - 1];
-      spawnFood(tail.x, tail.y, 1, s.color);
-    }
-
-    const nx = head.x + Math.cos(s.angle) * spd, ny = head.y + Math.sin(s.angle) * spd;
-    if (Math.hypot(nx, ny) > MAP_R) { killSnake(s); return; }
-
-    s.body.unshift({ x: nx, y: ny });
-    const targetLen = Math.min(180, Math.floor(s.score));
-    while (s.body.length > targetLen) s.body.pop();
-
-    // Ăn hạt năng lượng
-    for (let i = foods.length - 1; i >= 0; i--) {
-      if (Math.hypot(nx - foods[i].x, ny - foods[i].y) < 22) {
-        s.score += foods[i].val;
-        foods.splice(i, 1);
+    const alive = Object.values(ar.snakes).filter(s => !s.dead);
+    alive.forEach(s => {
+      const head = s.body[0];
+      if (!head) return;
+      if (s.isBot) {
+        if (Math.hypot(head.x, head.y) > MAP_R - 140) s.targetAngle = Math.atan2(-head.y, -head.x);
+        else if (Math.random() < 0.06) s.targetAngle += (Math.random() - 0.5) * 1.6;
       }
-    }
-  });
+      let diff = s.targetAngle - s.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      s.angle += Math.sign(diff) * Math.min(Math.abs(diff), 0.14);
 
-  // Kiểm tra đầu rắn đâm vào thân rắn khác
-  for (const a of alive) {
-    if (a.dead) continue;
-    const h = a.body[0];
-    for (const b of alive) {
-      if (a.id === b.id || b.dead) continue;
-      for (let i = 4; i < b.body.length; i += 2) {
-        if (Math.hypot(h.x - b.body[i].x, h.y - b.body[i].y) < 16) {
-          b.score += Math.floor(a.score * 0.2);
-          killSnake(a);
-          break;
+      const canBoost = s.boost && s.score > 20;
+      const spd = canBoost ? 7.2 : 4.2;
+      if (canBoost && Math.random() < 0.25) {
+        s.score = Math.max(18, s.score - 1);
+        const tail = s.body[s.body.length - 1];
+        spawnFood(ar, tail.x, tail.y, 1, s.color);
+      }
+
+      const nx = head.x + Math.cos(s.angle) * spd, ny = head.y + Math.sin(s.angle) * spd;
+      if (Math.hypot(nx, ny) > MAP_R) { killSnake(ar, mode, s); return; }
+
+      s.body.unshift({ x: nx, y: ny });
+      const targetLen = Math.min(180, Math.floor(s.score));
+      while (s.body.length > targetLen) s.body.pop();
+
+      for (let i = ar.foods.length - 1; i >= 0; i--) {
+        if (Math.hypot(nx - ar.foods[i].x, ny - ar.foods[i].y) < 22) {
+          s.score += ar.foods[i].val;
+          if (!s.isBot) updateBestLen(s.name, s.score);
+          ar.foods.splice(i, 1);
         }
       }
-      if (a.dead) break;
-    }
-  }
+    });
 
-  const lb = Object.values(snakes).filter(s => !s.dead).sort((a, b) => b.score - a.score).slice(0, 8).map(s => ({ name: s.name, score: Math.floor(s.score) }));
-  io.emit('state', { snakes, foods, lb, mapR: MAP_R });
+    for (const a of alive) {
+      if (a.dead) continue;
+      const h = a.body[0];
+      for (const b of alive) {
+        if (a.id === b.id || b.dead) continue;
+        for (let i = 4; i < b.body.length; i += 2) {
+          if (Math.hypot(h.x - b.body[i].x, h.y - b.body[i].y) < 16) {
+            if (!b.isBot) addRank(b.name, a.isBot ? 15 : 35);
+            killSnake(ar, mode, a);
+            break;
+          }
+        }
+        if (a.dead) break;
+      }
+    }
+
+    const lb = Object.values(ar.snakes).filter(s => !s.dead).sort((a, b) => b.score - a.score).slice(0, 8).map(s => ({ name: s.name, score: Math.floor(s.score) }));
+    const onlineHumans = Object.values(arenas.online.snakes).filter(s => !s.isBot && !s.dead).length;
+    io.to(mode).emit('state', { snakes: ar.snakes, foods: ar.foods, lb, mapR: MAP_R, onlineCount: onlineHumans });
+  });
 }, 33);
 
 io.on('connection', (socket) => {
-  socket.on('join', (name) => { snakes[socket.id] = createSnake(socket.id, (name || 'Rắn Chúa').slice(0, 14), false); });
-  socket.on('steer', ({ angle, boost }) => { const s = snakes[socket.id]; if (s && !s.dead) { s.targetAngle = angle; s.boost = Boolean(boost); } });
-  socket.on('respawn', (name) => { snakes[socket.id] = createSnake(socket.id, (name || 'Rắn Chúa').slice(0, 14), false); });
-  socket.on('disconnect', () => delete snakes[socket.id]);
+  socket.emit('rank-update', Object.values(rankDB));
+
+  socket.on('get-profile', (name) => {
+    const clean = (name || 'Rắn Chúa').trim().slice(0, 14);
+    if (!rankDB[clean]) { rankDB[clean] = { name: clean, rank: 0, bestLen: 18 }; saveRank(); }
+    socket.emit('profile', rankDB[clean]);
+  });
+
+    socket.on('buy-skin', ({ name, skinId, price }) => {
+    const u = getOrCreateUser(name);
+    if (!u.ownedSkins) u.ownedSkins =;
+    if (u.ownedSkins.includes(skinId)) {
+      u.skin = skinId; saveRank(); socket.emit('profile', u); return;
+    }
+    if ((u.monthPoints || 0) >= price) {
+      u.monthPoints -= price;
+      u.ownedSkins.push(skinId);
+      u.skin = skinId;
+      saveRank();
+      socket.emit('profile', u);
+      io.emit('rank-update', db);
+    }
+  });
+
+  socket.on('join', ({ name, mode }) => {
+    const m = mode === 'online' ? 'online' : 'bot';
+    if (socket.curMode) { delete arenas[socket.curMode].snakes[socket.id]; socket.leave(socket.curMode); }
+    socket.curMode = m;
+    socket.join(m);
+    const clean = (name || 'Rắn Chúa').trim().slice(0, 14);
+    if (!rankDB[clean]) { rankDB[clean] = { name: clean, rank: 0, bestLen: 18 }; saveRank(); }
+    arenas[m].snakes[socket.id] = createSnake(socket.id, clean, false);
+    io.emit('rank-update', Object.values(rankDB));
+  });
+
+  socket.on('steer', ({ angle, boost }) => {
+    const ar = arenas[socket.curMode]; if (!ar) return;
+    const s = ar.snakes[socket.id];
+    if (s && !s.dead) { s.targetAngle = angle; s.boost = Boolean(boost); }
+  });
+
+  socket.on('respawn', (name) => {
+    const ar = arenas[socket.curMode]; if (!ar) return;
+    const clean = (name || 'Rắn Chúa').trim().slice(0, 14);
+    ar.snakes[socket.id] = createSnake(socket.id, clean, false);
+  });
+
+  socket.on('disconnect', () => {
+    if (socket.curMode && arenas[socket.curMode]) delete arenas[socket.curMode].snakes[socket.id];
+  });
 });
 
-server.listen(process.env.PORT || 3004, () => console.log('SNAKE BATTLE ARENA DANG CHAY TAI http://localhost:3004'));
-
+server.listen(process.env.PORT || 8888, () => console.log('SLITHER ARENA RANK & ONLINE DANG CHAY TAI http://localhost:8888'));
 
