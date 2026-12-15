@@ -39,6 +39,20 @@ const arenas = {
   online: { snakes: {}, foods: new Array(), foodId: 1 }
 };
 
+function createSafeSnake(ar, id, name, isBot = false, skin = 1) {
+  let sx = 0, sy = 0;
+  const others = Object.values(ar.snakes).filter(s => !s.dead && s.id !== id && s.body && s.body[0]);
+  for (let attempt = 0; attempt < 30; attempt++) {
+    sx = (Math.random() - 0.5) * MAP_R * 1.4;
+    sy = (Math.random() - 0.5) * MAP_R * 1.4;
+    const tooClose = others.some(o => Math.hypot(sx - o.body[0].x, sy - o.body[0].y) < 280);
+    if (!tooClose) break;
+  }
+  const body = [];
+  for (let i = 0; i < 18; i++) body.push({ x: sx - i * 6, y: sy });
+  const ang = Math.atan2(-sy, -sx);
+  return { id, name, isBot, body, angle: ang, targetAngle: ang, score: 18, boost: false, dead: false, color: COLORS[Math.floor(Math.random() * COLORS.length)], skin };
+}
 function spawnFood(ar, x, y, val = 1, col = null) {
   ar.foods.push({
     id: ar.foodId++,
@@ -60,14 +74,15 @@ function createSnake(id, name, isBot = false, skin = 1) {
   };
 }
 
-for (let i = 0; i < 180; i++) { spawnFood(arenas.bot); spawnFood(arenas.online); }
+for (let i = 0; i < 70; i++) { spawnFood(arenas.bot); spawnFood(arenas.online); }
 for (let i = 1; i <= 15; i++) arenas.bot.snakes['bot_' + i] = createSnake('bot_' + i, 'Rắn Bot #' + i, true);
 
 function killSnake(ar, mode, s) {
   if (s.dead) return;
   s.dead = true;
-  for (let i = 0; i < Math.min(s.body.length, 80); i += 4) {
-    spawnFood(ar, s.body[i].x + (Math.random() - 0.5) * 15, s.body[i].y + (Math.random() - 0.5) * 15, 3, s.color);
+    const step = Math.max(10, Math.floor(s.body.length / 8));
+  for (let i = 0; i < s.body.length; i += step) {
+    spawnFood(ar, s.body[i].x + (Math.random() - 0.5) * 90, s.body[i].y + (Math.random() - 0.5) * 90, 5, s.color);
   }
   if (s.isBot) setTimeout(() => { ar.snakes[s.id] = createSnake(s.id, s.name, true); }, 2500);
 }
@@ -76,9 +91,9 @@ setInterval(() => {
   const now = Date.now();
   ['bot', 'online'].forEach(mode => {
     const ar = arenas[mode];
-    ar.foods = ar.foods.filter(f => f.val === 1 || (now - (f.createdAt || now) < 15000));
-    if (ar.foods.length > 260) ar.foods.splice(0, ar.foods.length - 260);
-    while (ar.foods.length < 180) spawnFood(ar);
+    ar.foods = ar.foods.filter(f => f.val === 1 || (now - (f.createdAt || now) < 8000));
+    if (ar.foods.length > 90) ar.foods.splice(0, ar.foods.length - 90);
+    while (ar.foods.length < 70) spawnFood(ar);
 
     const alive = Object.values(ar.snakes).filter(s => !s.dead);
     alive.forEach(s => {
@@ -150,7 +165,7 @@ io.on('connection', (socket) => {
 
     socket.on('buy-skin', ({ name, skinId, price }) => {
     const u = getOrCreateUser(name);
-    if (!u.ownedSkins) u.ownedSkins =;
+    if (!u.ownedSkins) u.ownedSkins = [1];
     if (u.ownedSkins.includes(skinId)) {
       u.skin = skinId; saveRank(); socket.emit('profile', u); return;
     }
@@ -193,4 +208,7 @@ io.on('connection', (socket) => {
 });
 
 server.listen(process.env.PORT || 8888, () => console.log('SLITHER ARENA RANK & ONLINE DANG CHAY TAI http://localhost:8888'));
+
+
+
 

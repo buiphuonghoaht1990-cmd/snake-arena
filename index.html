@@ -22,13 +22,13 @@
     .rank-box h4{color:#ffd700;font-size:12px;margin-bottom:6px;border-bottom:1px solid #222;padding-bottom:4px}
     .rank-list{list-style:none;font-size:12px;display:flex;flex-direction:column;gap:5px}
     .rank-list li{display:flex;justify-content:space-between;align-items:center}
-    #lb{position:fixed;top:12px;right:12px;background:rgba(15,23,42,.85);border:1px solid #00f5d4;border-radius:8px;padding:10px 14px;width:220px;font-size:13px;z-index:10}
+    #lb{position:fixed;top:12px;right:12px;background:rgba(15,23,42,.85);border:1px solid #00f5d4;border-radius:8px;padding:10px 14px;width:220px;font-size:13px;z-index:10;pointer-events:none}
     #lb h4{color:#ffd700;margin-bottom:6px;border-bottom:1px solid #333;padding-bottom:4px}
     #lb ul{list-style:none;display:flex;flex-direction:column;gap:4px}
     #lb li{display:flex;justify-content:space-between}
     #score-hud{position:fixed;bottom:14px;left:16px;background:rgba(15,23,42,.85);padding:8px 14px;border-radius:8px;border:1px solid #ffd700;font-weight:700;color:#ffd700;z-index:10;display:flex;gap:14px;align-items:center}
     #dead{display:none;position:fixed;inset:0;background:rgba(120,0,0,.85);z-index:18;flex-direction:column;justify-content:center;align-items:center;gap:14px}
-    canvas{display:block}
+    canvas{display:block;cursor:crosshair}
   </style>
 </head>
 <body>
@@ -50,14 +50,15 @@
       </div>
     </div>
   </div>
-  <div id="dead"><h1 style="color:#ffd700;font-size:32px">💀 RẮN CỦA BẠN ĐÃ BỊ HẠ GỤC!</h1><div style="display:flex;gap:12px"><button class="btn btn-bot" onclick="reborn()">🔄 CHƠI LẠI NGAY</button><button class="btn btn-onl" onclick="location.reload()">🏠 VỀ SẢNH</button></div></div>
+  <div id="dead"><h1 style="color:#ffd700;font-size:32px">💀 RẮN CỦA BẠN ĐÃ BỊ HẠ GỤC!</h1><div style="display:flex;gap:12px"><button class="btn btn-bot" onclick="reborn()">🔄 CHƠI LẠI Ở CHỖ MỚI</button><button class="btn btn-onl" onclick="location.reload()">🏠 VỀ SẢNH</button></div></div>
   <div id="lb"><h4>🐍 TOP TRONG TRẬN</h4><ul id="lb-list"></ul></div>
   <div id="score-hud"><span>📏 Chiều dài: <b id="my-len">18</b></span><span id="mode-tag" style="color:#00f5d4">🤖 Phòng Bot</span><button style="padding:4px 10px;background:#e94560;color:#fff;border:none;border-radius:5px;cursor:pointer;font-weight:700" onclick="location.reload()">🏠 Sảnh</button></div>
   <canvas id="game"></canvas>
   <script src="/socket.io/socket.io.js"></script>
   <script>
     const socket = io(), canvas = document.getElementById('game'), ctx = canvas.getContext('2d');
-    let state = { snakes: {}, foods: new Array(), lb: new Array(), mapR: 1200 }, joined = false, mouseBoost = false, angle = 0;
+    let state = { snakes: {}, foods: [], lb: [], mapR: 1200 }, joined = false, mouseBoost = false, angle = 0;
+    let mx = window.innerWidth / 2, my = window.innerHeight / 2;
     let myProfile = { name: 'Rắn Chúa', rank: 0, monthPoints: 0, bestLen: 18, ownedSkins:, skin: 1 };
     const keys = {};
 
@@ -75,14 +76,12 @@
       SKINS.forEach(sk => {
         const owned = (myProfile.ownedSkins || [1]).includes(sk.id);
         const active = (myProfile.skin || 1) === sk.id;
-        const label = active ? '✅ Đang Dùng' : (owned ? 'Chọn Skin' : `⭐ ${sk.price}`);
-        box.innerHTML += `<div class="skin-card ${active ? 'active' : ''}" onclick="buySkin(${sk.id}, ${sk.price})"><span style="font-size:20px">${sk.icon}</span><b>${sk.name}</b><span style="color:${active ? '#00ff88' : '#ffd700'}">${label}</span></div>`;
+        const label = active ? '✅ Đang Dùng' : (owned ? 'Chọn Skin' : '⭐ ' + sk.price);
+        box.innerHTML += '<div class="skin-card ' + (active ? 'active' : '') + '" onclick="buySkin(' + sk.id + ',' + sk.price + ')"><span style="font-size:20px">' + sk.icon + '</span><b>' + sk.name + '</b><span style="color:' + (active ? '#00ff88' : '#ffd700') + '">' + label + '</span></div>';
       });
     }
 
-    function buySkin(skinId, price) {
-      socket.emit('buy-skin', { name: document.getElementById('pname').value.trim() || 'Rắn Chúa', skinId, price });
-    }
+    function buySkin(skinId, price) { socket.emit('buy-skin', { name: document.getElementById('pname').value.trim() || 'Rắn Chúa', skinId, price }); }
 
     function getRankBadge(pts) {
       if (pts >= 4500) return '<span style="color:#ff0055;font-weight:bold">👑 Đại Cao Thủ</span>';
@@ -100,21 +99,21 @@
 
     socket.on('profile', (u) => {
       myProfile = u;
-      document.getElementById('my-rank-bar').innerHTML = `<b>${u.name}</b>: ${getRankBadge(u.rank)} (${u.rank}đ) | ⭐ Điểm đổi Skin: <b>${u.monthPoints || 0}</b> | 📏 Dài nhất: <b>${u.bestLen || 18}</b>`;
+      document.getElementById('my-rank-bar').innerHTML = '<b>' + u.name + '</b>: ' + getRankBadge(u.rank) + ' (' + u.rank + 'đ) | ⭐ Điểm đổi Skin: <b>' + (u.monthPoints || 0) + '</b> | 📏 Dài nhất: <b>' + (u.bestLen || 18) + '</b>';
       renderSkins();
     });
 
     socket.on('rank-update', (db) => {
       const list = Object.values(db.users || {});
       const daysLeft = Math.max(1, Math.ceil(((db.seasonStart || Date.now()) + 30 * 86400000 - Date.now()) / 86400000));
-      document.getElementById('season-bar').textContent = `⏳ Mùa giải 1 tháng: Còn ${daysLeft} ngày nữa reset (Trừ 2 bậc Rank)`;
+      document.getElementById('season-bar').textContent = '⏳ Mùa giải 1 tháng: Còn ' + daysLeft + ' ngày nữa reset (Trừ 2 bậc Rank)';
       const renderCol = (elId, arr, fmt) => {
         const ul = document.getElementById(elId); ul.innerHTML = '';
-        arr.slice(0, 5).forEach((u, i) => ul.innerHTML += `<li><span>#${i+1} <b>${u.name}</b></span><span>${fmt(u)}</span></li>`);
+        arr.slice(0, 5).forEach((u, i) => ul.innerHTML += '<li><span>#' + (i+1) + ' <b>' + u.name + '</b></span><span>' + fmt(u) + '</span></li>');
       };
-      renderCol('lb-rank', [...list].sort((a, b) => b.rank - a.rank), u => `${getRankBadge(u.rank)} (${u.rank}đ)`);
-      renderCol('lb-points', [...list].sort((a, b) => (b.monthPoints || 0) - (a.monthPoints || 0)), u => `<b style="color:#00f5d4">${u.monthPoints || 0} đ</b>`);
-      renderCol('lb-length', [...list].sort((a, b) => (b.bestLen || 18) - (a.bestLen || 18)), u => `<b style="color:#ffd700">${u.bestLen || 18}</b>`);
+      renderCol('lb-rank', [...list].sort((a, b) => b.rank - a.rank), u => getRankBadge(u.rank) + ' (' + u.rank + 'đ)');
+      renderCol('lb-points', [...list].sort((a, b) => (b.monthPoints || 0) - (a.monthPoints || 0)), u => '<b style="color:#00f5d4">' + (u.monthPoints || 0) + ' đ</b>');
+      renderCol('lb-length', [...list].sort((a, b) => (b.bestLen || 18) - (a.bestLen || 18)), u => '<b style="color:#ffd700">' + (u.bestLen || 18) + '</b>');
       checkRank();
     });
 
@@ -134,29 +133,26 @@
       document.getElementById('dead').style.display = 'none';
     }
 
-    window.addEventListener('mousemove', e => { angle = Math.atan2(e.clientY - canvas.height / 2, e.clientX - canvas.width / 2); });
-    window.addEventListener('mousedown', () => mouseBoost = true);
-    window.addEventListener('mouseup', () => mouseBoost = false);
-    window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.code === 'Space') keys['space'] = true; });
-    window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; if (e.code === 'Space') keys['space'] = false; });
+    document.addEventListener('mousemove', e => { mx = e.clientX; my = e.clientY; angle = Math.atan2(my - canvas.height / 2, mx - canvas.width / 2); });
+    document.addEventListener('mousedown', e => { if (e.button === 0 && joined) mouseBoost = true; });
+    document.addEventListener('mouseup', e => { if (e.button === 0) mouseBoost = false; });
+    document.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.code === 'Space') keys['space'] = true; });
+    document.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; if (e.code === 'Space') keys['space'] = false; });
 
     setInterval(() => {
       if (!joined) return;
       const dx = (keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0);
       const dy = (keys['s'] || keys['arrowdown'] ? 1 : 0) - (keys['w'] || keys['arrowup'] ? 1 : 0);
-      if (dx !== 0 || dy !== 0) angle = Math.atan2(dy, dx);
+      if (dx !== 0 || dy !== 0) { angle = Math.atan2(dy, dx); mx = canvas.width / 2 + Math.cos(angle) * 120; my = canvas.height / 2 + Math.sin(angle) * 120; }
       socket.emit('steer', { angle, boost: mouseBoost || keys['space'] || keys['f'] || keys['m'] });
     }, 33);
 
     socket.on('state', s => {
       state = s;
       const ul = document.getElementById('lb-list'); ul.innerHTML = '';
-      s.lb.forEach((u, i) => ul.innerHTML += `<li><span>#${i+1} ${u.name}</span><b>${u.score}</b></li>`);
+      s.lb.forEach((u, i) => ul.innerHTML += '<li><span>#' + (i+1) + ' ' + u.name + '</span><b>' + u.score + '</b></li>');
       const me = s.snakes[socket.id];
-      if (me) {
-        document.getElementById('my-len').textContent = Math.floor(me.score);
-        document.getElementById('dead').style.display = me.dead ? 'flex' : 'none';
-      }
+      if (me) { document.getElementById('my-len').textContent = Math.floor(me.score); document.getElementById('dead').style.display = me.dead ? 'flex' : 'none'; }
       draw();
     });
 
@@ -165,7 +161,7 @@
       if (s.isBot) return s.color;
       const sk = SKINS.find(x => x.id === (s.skin || 1));
       if (!sk) return s.color;
-      if (sk.col === 'rainbow') return `hsl(${(idx * 18 + Date.now() / 10) % 360}, 95%, 55%)`;
+      if (sk.col === 'rainbow') return 'hsl(' + ((idx * 18 + Date.now() / 10) % 360) + ', 95%, 55%)';
       return sk.col;
     }
 
@@ -190,12 +186,15 @@
           ctx.fillStyle = getSegColor(s, i);
           ctx.beginPath(); ctx.arc(seg.x, seg.y, i === 0 ? 13 : 11, 0, Math.PI * 2); ctx.fill();
         }
-        if (s.body && s.body[0]) {
-          ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial'; ctx.textAlign = 'center';
-          ctx.fillText(s.name, s.body[0].x, s.body[0].y - 22);
-        }
+        if (s.body && s.body[0]) { ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial'; ctx.textAlign = 'center'; ctx.fillText(s.name, s.body[0].x, s.body[0].y - 22); }
       });
       ctx.restore();
+
+      if (joined && head0) {
+        ctx.strokeStyle = 'rgba(0, 245, 212, 0.25)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(canvas.width / 2, canvas.height / 2); ctx.lineTo(mx, my); ctx.stroke();
+        ctx.fillStyle = '#00f5d4'; ctx.beginPath(); ctx.arc(mx, my, 5, 0, Math.PI * 2); ctx.fill();
+      }
     }
     if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js'); }
   </script>
