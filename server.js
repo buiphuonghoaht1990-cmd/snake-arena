@@ -54,7 +54,7 @@ setInterval(() => {
   const alive = Object.values(snakes).filter(s => !s.dead);
 
   alive.forEach(s => {
-    const head = s.body;
+    const head = s.body[0];
     if (s.isBot) {
       if (Math.hypot(head.x, head.y) > MAP_R - 140) s.targetAngle = Math.atan2(-head.y, -head.x);
       else if (Math.random() < 0.06) s.targetAngle += (Math.random() - 0.5) * 1.6;
@@ -91,7 +91,7 @@ setInterval(() => {
   // Kiểm tra đầu rắn đâm vào thân rắn khác
   for (const a of alive) {
     if (a.dead) continue;
-    const h = a.body;
+    const h = a.body[0];
     for (const b of alive) {
       if (a.id === b.id || b.dead) continue;
       for (let i = 4; i < b.body.length; i += 2) {
@@ -117,4 +117,5 @@ io.on('connection', (socket) => {
 });
 
 server.listen(process.env.PORT || 3004, () => console.log('SNAKE BATTLE ARENA DANG CHAY TAI http://localhost:3004'));
+
 

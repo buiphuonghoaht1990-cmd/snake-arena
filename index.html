@@ -80,8 +80,8 @@
     function draw() {
       ctx.fillStyle = '#090b10'; ctx.fillRect(0, 0, canvas.width, canvas.height);
       const me = state.snakes[socket.id];
-      const camX = me && me.body ? me.body.x : 0;
-      const camY = me && me.body ? me.body.y : 0;
+      const camX = me && me.body ? me.body[0].x : 0;
+      const camY = me && me.body ? me.body[0].y : 0;
 
       ctx.save();
       ctx.translate(canvas.width / 2 - camX, canvas.height / 2 - camY);
@@ -107,7 +107,7 @@
         }
         if (s.body) {
           ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial'; ctx.textAlign = 'center';
-          ctx.fillText(s.name, s.body.x, s.body.y - 20);
+          ctx.fillText(s.name, s.body[0].x, s.body[0].y - 20);
         }
       });
       ctx.restore();
@@ -116,4 +116,5 @@
 <script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js'); }</script>
 </body>
 </html>
+
 
