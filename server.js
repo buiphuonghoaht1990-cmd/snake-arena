@@ -106,7 +106,7 @@ setInterval(() => {
       let diff = s.targetAngle - s.angle;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      s.angle += Math.sign(diff) * Math.min(Math.abs(diff), 0.14);
+      s.angle += Math.sign(diff) * Math.min(Math.abs(diff), 0.38);
 
       const canBoost = s.boost && s.score > 20;
       const spd = canBoost ? 7.2 : 4.2;
@@ -208,6 +208,7 @@ io.on('connection', (socket) => {
 });
 
 server.listen(process.env.PORT || 8888, () => console.log('SLITHER ARENA RANK & ONLINE DANG CHAY TAI http://localhost:8888'));
+
 
 
 

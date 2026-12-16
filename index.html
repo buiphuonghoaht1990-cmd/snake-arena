@@ -28,7 +28,7 @@
     #lb li{display:flex;justify-content:space-between}
     #score-hud{position:fixed;bottom:14px;left:16px;background:rgba(15,23,42,.85);padding:8px 14px;border-radius:8px;border:1px solid #ffd700;font-weight:700;color:#ffd700;z-index:10;display:flex;gap:14px;align-items:center}
     #dead{display:none;position:fixed;inset:0;background:rgba(120,0,0,.85);z-index:18;flex-direction:column;justify-content:center;align-items:center;gap:14px}
-    canvas{display:block;cursor:crosshair}
+    canvas{display:block;cursor:crosshair;touch-action:none}
   </style>
 </head>
 <body>
@@ -133,19 +133,70 @@
       document.getElementById('dead').style.display = 'none';
     }
 
-    document.addEventListener('mousemove', e => { mx = e.clientX; my = e.clientY; angle = Math.atan2(my - canvas.height / 2, mx - canvas.width / 2); });
-    document.addEventListener('mousedown', e => { if (e.button === 0 && joined) mouseBoost = true; });
-    document.addEventListener('mouseup', e => { if (e.button === 0) mouseBoost = false; });
-    document.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.code === 'Space') keys['space'] = true; });
-    document.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; if (e.code === 'Space') keys['space'] = false; });
+        let localAngle = 0, lastSentAngle = -999, lastSentBoost = false;
 
-    setInterval(() => {
+    function sendSteerNow(force = false) {
+      if (!joined) return;
+      const boost = mouseBoost || keys['space'] || keys['f'] || keys['m'];
+      if (force || Math.abs(angle - lastSentAngle) > 0.04 || boost !== lastSentBoost) {
+        lastSentAngle = angle; lastSentBoost = boost;
+        socket.emit('steer', { angle, boost });
+      }
+    }
+
+    function updatePointer(clientX, clientY) {
+      mx = clientX; my = clientY;
+      angle = Math.atan2(my - canvas.height / 2, mx - canvas.width / 2);
+      sendSteerNow();
+    }
+
+    document.addEventListener('mousemove', e => updatePointer(e.clientX, e.clientY));
+    document.addEventListener('mousedown', e => { if (e.button === 0 && joined) { mouseBoost = true; updatePointer(e.clientX, e.clientY); } });
+    document.addEventListener('mouseup', e => { if (e.button === 0) { mouseBoost = false; sendSteerNow(true); } });
+
+    // Hỗ trợ đầy đủ vuốt kéo & chạm trên màn hình cảm ứng / điện thoại
+    canvas.addEventListener('touchstart', e => {
+      if (!joined) return;
+      e.preventDefault();
+      if (e.touches.length >= 2) mouseBoost = true;
+      updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', e => {
+      if (!joined) return;
+      e.preventDefault();
+      updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', e => {
+      if (e.touches.length < 2) mouseBoost = false;
+      sendSteerNow(true);
+    });
+
+    function checkKeysNow() {
       if (!joined) return;
       const dx = (keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0);
       const dy = (keys['s'] || keys['arrowdown'] ? 1 : 0) - (keys['w'] || keys['arrowup'] ? 1 : 0);
-      if (dx !== 0 || dy !== 0) { angle = Math.atan2(dy, dx); mx = canvas.width / 2 + Math.cos(angle) * 120; my = canvas.height / 2 + Math.sin(angle) * 120; }
-      socket.emit('steer', { angle, boost: mouseBoost || keys['space'] || keys['f'] || keys['m'] });
-    }, 33);
+      if (dx !== 0 || dy !== 0) {
+        angle = Math.atan2(dy, dx);
+        mx = canvas.width / 2 + Math.cos(angle) * 140;
+        my = canvas.height / 2 + Math.sin(angle) * 140;
+      }
+      sendSteerNow();
+    }
+
+    document.addEventListener('keydown', e => {
+      keys[e.key.toLowerCase()] = true;
+      if (e.code === 'Space') keys['space'] = true;
+      checkKeysNow();
+    });
+    document.addEventListener('keyup', e => {
+      keys[e.key.toLowerCase()] = false;
+      if (e.code === 'Space') keys['space'] = false;
+      checkKeysNow();
+    });
+
+    setInterval(() => { if (joined) sendSteerNow(true); }, 50);
 
     socket.on('state', s => {
       state = s;
@@ -200,3 +251,4 @@
   </script>
 </body>
 </html>
+
