@@ -40,8 +40,8 @@
       <input id="pname" placeholder="Nhập tên rắn (Tự lưu Rank & Skin)..." onchange="checkRank()" />
       <div class="skin-grid" id="skin-shop"></div>
       <div class="btn-row">
-        <button class="btn btn-bot" onclick="play('bot')">🤖 CHƠI VỚI BOT (+15đ Rank)</button>
-        <button class="btn btn-onl" onclick="play('online')">🌐 NGƯỜI THẬT ONLINE (+35đ Rank)</button>
+        <button class="btn btn-bot" id="btn-play-bot">🤖 CHƠI VỚI BOT (+15đ Rank)</button>
+        <button class="btn btn-onl" id="btn-play-onl">🌐 NGƯỜI THẬT ONLINE (+35đ Rank)</button>
       </div>
       <div class="lb-3col">
         <div class="rank-box"><h4>🏆 TOP RANK CAO NHẤT</h4><ul class="rank-list" id="lb-rank"></ul></div>
@@ -50,16 +50,16 @@
       </div>
     </div>
   </div>
-  <div id="dead"><h1 style="color:#ffd700;font-size:32px">💀 RẮN CỦA BẠN ĐÃ BỊ HẠ GỤC!</h1><div style="display:flex;gap:12px"><button class="btn btn-bot" onclick="reborn()">🔄 CHƠI LẠI Ở CHỖ MỚI</button><button class="btn btn-onl" onclick="location.reload()">🏠 VỀ SẢNH</button></div></div>
+  <div id="dead"><h1 style="color:#ffd700;font-size:32px">💀 RẮN CỦA BẠN ĐÃ BỊ HẠ GỤC!</h1><div style="display:flex;gap:12px"><button class="btn btn-bot" id="btn-reborn">🔄 CHƠI LẠI Ở CHỖ MỚI</button><button class="btn btn-onl" onclick="location.reload()">🏠 VỀ SẢNH</button></div></div>
   <div id="lb"><h4>🐍 TOP TRONG TRẬN</h4><ul id="lb-list"></ul></div>
   <div id="score-hud"><span>📏 Chiều dài: <b id="my-len">18</b></span><span id="mode-tag" style="color:#00f5d4">🤖 Phòng Bot</span><button style="padding:4px 10px;background:#e94560;color:#fff;border:none;border-radius:5px;cursor:pointer;font-weight:700" onclick="location.reload()">🏠 Sảnh</button></div>
   <canvas id="game"></canvas>
   <script src="/socket.io/socket.io.js"></script>
   <script>
     const socket = io(), canvas = document.getElementById('game'), ctx = canvas.getContext('2d');
-    let state = { snakes: {}, foods: [], lb: [], mapR: 1200 }, joined = false, mouseBoost = false, angle = 0;
+    let state = { snakes: {}, foods: new Array(), lb: new Array(), mapR: 2400 }, joined = false, mouseBoost = false, angle = 0;
     let mx = window.innerWidth / 2, my = window.innerHeight / 2;
-    let myProfile = { name: 'Rắn Chúa', rank: 0, monthPoints: 0, bestLen: 18, ownedSkins:, skin: 1 };
+    let myProfile = { name: 'Rắn Chúa', rank: 0, monthPoints: 0, bestLen: 18, ownedSkins: new Array(1), skin: 1 };
     const keys = {};
 
     const SKINS = [
@@ -72,16 +72,19 @@
     ];
 
     function renderSkins() {
-      const box = document.getElementById('skin-shop'); box.innerHTML = '';
+      const box = document.getElementById('skin-shop'); if (!box) return;
+      box.innerHTML = '';
       SKINS.forEach(sk => {
-        const owned = (myProfile.ownedSkins || [1]).includes(sk.id);
+        const owned = (myProfile.ownedSkins || new Array(1)).includes(sk.id);
         const active = (myProfile.skin || 1) === sk.id;
         const label = active ? '✅ Đang Dùng' : (owned ? 'Chọn Skin' : '⭐ ' + sk.price);
-        box.innerHTML += '<div class="skin-card ' + (active ? 'active' : '') + '" onclick="buySkin(' + sk.id + ',' + sk.price + ')"><span style="font-size:20px">' + sk.icon + '</span><b>' + sk.name + '</b><span style="color:' + (active ? '#00ff88' : '#ffd700') + '">' + label + '</span></div>';
+        const div = document.createElement('div');
+        div.className = 'skin-card' + (active ? ' active' : '');
+        div.innerHTML = '<span style="font-size:20px">' + sk.icon + '</span><b>' + sk.name + '</b><span style="color:' + (active ? '#00ff88' : '#ffd700') + '">' + label + '</span>';
+        div.onclick = () => SFX.buy(); socket.emit('buy-skin', { name: document.getElementById('pname').value.trim() || 'Rắn Chúa', skinId: sk.id, price: sk.price });
+        box.appendChild(div);
       });
     }
-
-    function buySkin(skinId, price) { socket.emit('buy-skin', { name: document.getElementById('pname').value.trim() || 'Rắn Chúa', skinId, price }); }
 
     function getRankBadge(pts) {
       if (pts >= 4500) return '<span style="color:#ff0055;font-weight:bold">👑 Đại Cao Thủ</span>';
@@ -108,7 +111,7 @@
       const daysLeft = Math.max(1, Math.ceil(((db.seasonStart || Date.now()) + 30 * 86400000 - Date.now()) / 86400000));
       document.getElementById('season-bar').textContent = '⏳ Mùa giải 1 tháng: Còn ' + daysLeft + ' ngày nữa reset (Trừ 2 bậc Rank)';
       const renderCol = (elId, arr, fmt) => {
-        const ul = document.getElementById(elId); ul.innerHTML = '';
+        const ul = document.getElementById(elId); if (!ul) return; ul.innerHTML = '';
         arr.slice(0, 5).forEach((u, i) => ul.innerHTML += '<li><span>#' + (i+1) + ' <b>' + u.name + '</b></span><span>' + fmt(u) + '</span></li>');
       };
       renderCol('lb-rank', [...list].sort((a, b) => b.rank - a.rank), u => getRankBadge(u.rank) + ' (' + u.rank + 'đ)');
@@ -116,11 +119,10 @@
       renderCol('lb-length', [...list].sort((a, b) => (b.bestLen || 18) - (a.bestLen || 18)), u => '<b style="color:#ffd700">' + (u.bestLen || 18) + '</b>');
       checkRank();
     });
-
     function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
     window.addEventListener('resize', resize); resize(); renderSkins();
 
-    function play(mode) {
+    function startMatch(mode) {
       const name = document.getElementById('pname').value.trim() || 'Rắn Chúa';
       socket.emit('join', { name, mode });
       document.getElementById('lobby').style.display = 'none';
@@ -128,20 +130,17 @@
       joined = true;
     }
 
-    function reborn() {
+    document.getElementById('btn-play-bot').onclick = () => startMatch('bot');
+    document.getElementById('btn-play-onl').onclick = () => startMatch('online');
+    document.getElementById('btn-reborn').onclick = () => {
       socket.emit('respawn', document.getElementById('pname').value.trim() || 'Rắn Chúa');
       document.getElementById('dead').style.display = 'none';
-    }
+    };
 
-        let localAngle = 0, lastSentAngle = -999, lastSentBoost = false;
-
-    function sendSteerNow(force = false) {
+    function sendSteerNow() {
       if (!joined) return;
       const boost = mouseBoost || keys['space'] || keys['f'] || keys['m'];
-      if (force || Math.abs(angle - lastSentAngle) > 0.04 || boost !== lastSentBoost) {
-        lastSentAngle = angle; lastSentBoost = boost;
-        socket.emit('steer', { angle, boost });
-      }
+      socket.emit('steer', { angle, boost });
     }
 
     function updatePointer(clientX, clientY) {
@@ -152,58 +151,30 @@
 
     document.addEventListener('mousemove', e => updatePointer(e.clientX, e.clientY));
     document.addEventListener('mousedown', e => { if (e.button === 0 && joined) { mouseBoost = true; updatePointer(e.clientX, e.clientY); } });
-    document.addEventListener('mouseup', e => { if (e.button === 0) { mouseBoost = false; sendSteerNow(true); } });
+    document.addEventListener('mouseup', e => { if (e.button === 0) { mouseBoost = false; sendSteerNow(); } });
 
-    // Hỗ trợ đầy đủ vuốt kéo & chạm trên màn hình cảm ứng / điện thoại
-    canvas.addEventListener('touchstart', e => {
-      if (!joined) return;
-      e.preventDefault();
-      if (e.touches.length >= 2) mouseBoost = true;
-      updatePointer(e.touches[0].clientX, e.touches[0].clientY);
-    }, { passive: false });
-
-    canvas.addEventListener('touchmove', e => {
-      if (!joined) return;
-      e.preventDefault();
-      updatePointer(e.touches[0].clientX, e.touches[0].clientY);
-    }, { passive: false });
-
-    canvas.addEventListener('touchend', e => {
-      if (e.touches.length < 2) mouseBoost = false;
-      sendSteerNow(true);
-    });
-
-    function checkKeysNow() {
-      if (!joined) return;
-      const dx = (keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0);
-      const dy = (keys['s'] || keys['arrowdown'] ? 1 : 0) - (keys['w'] || keys['arrowup'] ? 1 : 0);
-      if (dx !== 0 || dy !== 0) {
-        angle = Math.atan2(dy, dx);
-        mx = canvas.width / 2 + Math.cos(angle) * 140;
-        my = canvas.height / 2 + Math.sin(angle) * 140;
-      }
-      sendSteerNow();
-    }
+    canvas.addEventListener('touchstart', e => { if (!joined) return; e.preventDefault(); if (e.touches.length >= 2) mouseBoost = true; updatePointer(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+    canvas.addEventListener('touchmove', e => { if (!joined) return; e.preventDefault(); updatePointer(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+    canvas.addEventListener('touchend', e => { if (e.touches.length < 2) mouseBoost = false; sendSteerNow(); });
 
     document.addEventListener('keydown', e => {
       keys[e.key.toLowerCase()] = true;
       if (e.code === 'Space') keys['space'] = true;
-      checkKeysNow();
+      const dx = (keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0);
+      const dy = (keys['s'] || keys['arrowdown'] ? 1 : 0) - (keys['w'] || keys['arrowup'] ? 1 : 0);
+      if (dx !== 0 || dy !== 0) { angle = Math.atan2(dy, dx); mx = canvas.width / 2 + Math.cos(angle) * 140; my = canvas.height / 2 + Math.sin(angle) * 140; }
+      sendSteerNow();
     });
-    document.addEventListener('keyup', e => {
-      keys[e.key.toLowerCase()] = false;
-      if (e.code === 'Space') keys['space'] = false;
-      checkKeysNow();
-    });
+    document.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; if (e.code === 'Space') keys['space'] = false; sendSteerNow(); });
 
-    setInterval(() => { if (joined) sendSteerNow(true); }, 50);
+    setInterval(sendSteerNow, 40);
 
     socket.on('state', s => {
       state = s;
       const ul = document.getElementById('lb-list'); ul.innerHTML = '';
       s.lb.forEach((u, i) => ul.innerHTML += '<li><span>#' + (i+1) + ' ' + u.name + '</span><b>' + u.score + '</b></li>');
       const me = s.snakes[socket.id];
-      if (me) { document.getElementById('my-len').textContent = Math.floor(me.score); document.getElementById('dead').style.display = me.dead ? 'flex' : 'none'; }
+      if (me) { const nL = Math.floor(me.score), oL = Number(document.getElementById('my-len').textContent || 18); if (nL > oL) SFX.eat(); document.getElementById('my-len').textContent = nL; document.getElementById('dead').style.display = me.dead ? 'flex' : 'none'; }
       draw();
     });
 
@@ -237,7 +208,8 @@
           ctx.fillStyle = getSegColor(s, i);
           ctx.beginPath(); ctx.arc(seg.x, seg.y, i === 0 ? 13 : 11, 0, Math.PI * 2); ctx.fill();
         }
-        if (s.body && s.body[0]) { ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial'; ctx.textAlign = 'center'; ctx.fillText(s.name, s.body[0].x, s.body[0].y - 22); }
+        const sh = s.body && s.body[0];
+        if (sh) { ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial'; ctx.textAlign = 'center'; ctx.fillText(s.name, sh.x, sh.y - 22); }
       });
       ctx.restore();
 
@@ -249,6 +221,36 @@
     }
     if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js'); }
   </script>
+<script>
+const SFX = (() => {
+  let ctx = null;
+  function init() { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); }
+  function tone(freq, type, dur, vol = 0.15, slide = 0) {
+    try {
+      init();
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, ctx.currentTime);
+      if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), ctx.currentTime + dur);
+      g.gain.setValueAtTime(vol, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(); o.stop(ctx.currentTime + dur);
+    } catch (e) {}
+  }
+  return {
+    shoot: () => tone(420, 'sawtooth', 0.08, 0.12, -320),
+    boom:  () => tone(120, 'square', 0.28, 0.22, -95),
+    crash: () => tone(150, 'sawtooth', 0.22, 0.25, -110),
+    boost: () => tone(260, 'triangle', 0.35, 0.14, 380),
+    eat:   () => tone(580, 'sine', 0.07, 0.12, 240),
+    buy:   () => { tone(520, 'sine', 0.08, 0.12); setTimeout(() => tone(780, 'sine', 0.12, 0.12), 70); }
+  };
+})();
+window.addEventListener('pointerdown', () => SFX.eat && 0, { once: true });
+</script>
 </body>
 </html>
+
+
+
 
